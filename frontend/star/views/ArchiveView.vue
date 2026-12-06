@@ -14,6 +14,7 @@ import { useRouter } from 'vue-router'
 import { postApi } from '../../core/api/index.js'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
 import EmptyState from '../../shared/components/EmptyState.vue'
+import { postLocation } from '../../core/utils/postLink.js'
 
 const router = useRouter()
 const posts = ref([])
@@ -43,11 +44,8 @@ function formatDate(dateStr) {
 }
 
 function goPost(post) {
-  if (post.slug) {
-    router.push({ name: 'post-detail-slug', params: { slug: post.slug } })
-  } else {
-    router.push({ name: 'post-detail', params: { id: post.id } })
-  }
+  const location = postLocation(post)
+  if (location) router.push(location)
 }
 
 onMounted(async () => {
@@ -66,7 +64,7 @@ onMounted(async () => {
       <header class="mb-12 animate-fade-up">
         <div class="text-[11px] tracking-[0.3em] text-star-dim mb-3">ARCHIVE</div>
         <h1 class="font-serif text-3xl md:text-4xl font-bold text-white mb-3">时间归档</h1>
-        <p class="text-sm text-slate-400">共 <span class="text-star-glow">{{ totalPosts }}</span> 篇文章，按发布时间倒序</p>
+        <p class="text-sm text-slate-400">共 <span class="text-star-glow" v-count-up="totalPosts">{{ totalPosts }}</span> 篇文章，按发布时间倒序</p>
       </header>
 
       <LoadingSpinner v-if="loading" text="正在整理时间线…" />
@@ -80,7 +78,7 @@ onMounted(async () => {
           <div class="absolute left-0 top-2 w-[11px] h-[11px] rounded-full bg-star-glow shadow-glow ring-4 ring-star-violet/15" />
           <h2 class="font-serif text-xl font-bold text-slate-100 mb-5">{{ group.year }}</h2>
 
-          <div class="space-y-1">
+          <div v-stagger class="space-y-1">
             <button
               v-for="post in group.items"
               :key="post.id"

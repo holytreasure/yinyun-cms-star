@@ -35,7 +35,7 @@ const form = ref({
 async function load() {
   loading.value = true
   try {
-    const data = await pageApi.detail(route.params.id)
+    const data = await pageApi.detail(route.params.id, { preview: 1 })
     form.value = {
       title: data.title || '',
       slug: data.slug || '',

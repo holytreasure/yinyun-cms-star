@@ -9,18 +9,23 @@
  */
 
 
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { postApi, categoryApi } from '../../core/api/index.js'
+import { postApi, categoryApi, tagApi } from '../../core/api/index.js'
+import { useSiteStore } from '../../core/stores/site.js'
+import { applySeo, absoluteUrl } from '../../core/utils/seo.js'
 import Pagination from '../../shared/components/Pagination.vue'
 import EmptyState from '../../shared/components/EmptyState.vue'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
+import { postLocation } from '../../core/utils/postLink.js'
 
 const route = useRoute()
 const router = useRouter()
+const site = useSiteStore()
 
 const posts = ref([])
 const categories = ref([])
+const tags = ref([])
 const loading = ref(true)
 const page = ref(1)
 const pages = ref(1)
@@ -36,16 +41,21 @@ const sortOptions = [
 const isCategory = () => route.name === 'category-posts'
 const isTag = () => route.name === 'tag-posts'
 
+// 当前分类 / 标签（按路由里的 slug 匹配，地址沿用主流博客的别名形式）
+const currentCategory = computed(() => categories.value.find((c) => c.slug === route.params.slug) || null)
+const currentTag = computed(() => tags.value.find((t) => t.slug === route.params.slug) || null)
+
 const title = ref('全部文章')
 
 async function loadPosts(p = 1) {
   loading.value = true
   try {
+    // 接口按数字 id 过滤，这里用已加载的分类/标签列表把 slug 换成 id
     const params = { page: p, size: 10, sort: sort.value }
-    if (isCategory()) {
-      params.category_id = route.params.id
-    } else if (isTag()) {
-      params.tag_id = route.params.id
+    if (isCategory() && currentCategory.value) {
+      params.category_id = currentCategory.value.id
+    } else if (isTag() && currentTag.value) {
+      params.tag_id = currentTag.value.id
     }
     const data = await postApi.list(params)
     posts.value = data.items || []
@@ -54,13 +64,18 @@ async function loadPosts(p = 1) {
     total.value = data.total || 0
 
     if (isCategory()) {
-      const cat = categories.value.find((c) => c.id === Number(route.params.id))
-      title.value = cat ? `分类 · ${cat.name}` : '分类文章'
+      title.value = currentCategory.value ? `分类 · ${currentCategory.value.name}` : '分类文章'
     } else if (isTag()) {
-      title.value = '标签文章'
+      title.value = currentTag.value ? `标签 · ${currentTag.value.name}` : '标签文章'
     } else {
       title.value = '全部文章'
     }
+
+    // 标题与静态页里服务端渲染的一致：`<页面名> · <站点名>`
+    applySeo({
+      title: `${title.value} · ${site.settings.site_name || '影云CMS'}`,
+      url: absoluteUrl(route.path),
+    })
   } finally {
     loading.value = false
   }
@@ -83,24 +98,28 @@ function setSort(value) {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
-function goCategory(id) {
-  if (id) {
-    router.push({ name: 'category-posts', params: { id } })
+function goCategory(category) {
+  if (category?.slug) {
+    router.push({ name: 'category-posts', params: { slug: category.slug } })
   } else {
     router.push({ name: 'posts' })
   }
 }
 
 onMounted(async () => {
+  // 分类/标签名用于页面标题，先取回再加载文章列表，避免标题先显示兜底文案
   try {
-    const cats = await categoryApi.list()
+    const [cats, tagList] = await Promise.all([categoryApi.list(), tagApi.list()])
     categories.value = Array.isArray(cats) ? cats : []
+    tags.value = Array.isArray(tagList) ? tagList : []
   } finally { /* ignore */ }
   await loadPosts(1)
 })
 
+// 同一组件复用于「文章 / 分类 / 标签」三种路由：路由名变化也必须重新加载，
+// 否则 /tag/php → /category/tech 这类跨类型切换会停留在旧数据与旧标题上
 watch(
-  () => route.params.id,
+  () => [route.name, route.params.slug],
   () => loadPosts(1)
 )
 </script>
@@ -112,12 +131,12 @@ watch(
         <div class="text-[11px] tracking-[0.3em] text-star-dim mb-3">ARTICLES</div>
         <h1 class="font-serif text-3xl md:text-4xl font-bold text-white mb-3">{{ title }}</h1>
         <p class="text-sm text-slate-400">
-          共 <span class="text-star-glow">{{ total }}</span> 篇文章，按{{ sort === 'hot' ? '热度' : '时间' }}排列
+          共 <span class="text-star-glow" v-count-up="total">{{ total }}</span> 篇文章，按{{ sort === 'hot' ? '热度' : '时间' }}排列
         </p>
       </header>
 
       <!-- 筛选 -->
-      <div class="flex flex-wrap items-center gap-2 mb-8">
+      <div v-stagger class="flex flex-wrap items-center gap-2 mb-8">
         <button
           v-for="opt in sortOptions"
           :key="opt.value"
@@ -135,8 +154,8 @@ watch(
           v-for="cat in categories"
           :key="cat.id"
           class="chip"
-          :class="isCategory() && Number(route.params.id) === cat.id ? 'chip-active' : ''"
-          @click="goCategory(cat.id)"
+          :class="isCategory() && route.params.slug === cat.slug ? 'chip-active' : ''"
+          @click="goCategory(cat)"
         >
           {{ cat.name }}
         </button>
@@ -144,14 +163,14 @@ watch(
 
       <LoadingSpinner v-if="loading" text="正在加载文章…" />
 
-      <div v-else-if="posts.length" class="space-y-4">
+      <div v-else-if="posts.length" v-stagger class="space-y-4">
         <router-link
           v-for="post in posts"
           :key="post.id"
-          :to="post.slug ? { name: 'post-detail-slug', params: { slug: post.slug } } : { name: 'post-detail', params: { id: post.id } }"
+          :to="postLocation(post)"
           class="block group"
         >
-          <article class="glass p-6 md:p-7 hover-lift">
+          <article class="glass p-6 md:p-7 hover-lift star-glow-card">
             <div class="flex items-center gap-2.5 mb-3">
               <span class="tag-category">{{ post.category_name || '未分类' }}</span>
               <span v-if="post.is_top" class="tag-pinned">置顶</span>
@@ -161,7 +180,7 @@ watch(
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
                   <circle cx="12" cy="12" r="3" />
                 </svg>
-                {{ post.views }}
+                <span v-count-up="post.views">{{ post.views }}</span>
               </span>
             </div>
 

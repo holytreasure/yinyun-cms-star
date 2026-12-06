@@ -16,6 +16,7 @@ import { postApi, categoryApi, pageApi, linkApi } from '../../core/api/index.js'
 import MarkdownView from '../../shared/components/MarkdownView.vue'
 import LoadingSpinner from '../../shared/components/LoadingSpinner.vue'
 import EmptyState from '../../shared/components/EmptyState.vue'
+import { postLocation } from '../../core/utils/postLink.js'
 
 const router = useRouter()
 const site = useSiteStore()
@@ -34,6 +35,9 @@ const homeSortLabel = computed(() => (homeSort.value === 'hot' ? '热门文章' 
 
 // 导航友站（后台「站点设置 → 导航友站」配置，与顶部导航「友站」下拉同源）
 const navLinks = computed(() => (Array.isArray(site.settings.nav_links) ? site.settings.nav_links : []))
+
+// 友链为空时首页不展示友链区块与统计
+const linksEnabled = computed(() => site.loaded && String(site.settings.links_enabled) === '1')
 
 onMounted(async () => {
   try {
@@ -93,17 +97,17 @@ function formatDate(dateStr) {
         </div>
 
         <!-- 统计 -->
-        <div class="grid grid-cols-3 gap-4 max-w-xl mx-auto">
+        <div class="grid gap-4 max-w-xl mx-auto" :class="linksEnabled ? 'grid-cols-3' : 'grid-cols-2'">
           <div class="stat-card hover-lift">
-            <div class="font-serif text-2xl md:text-3xl font-bold text-white">{{ posts.length }}<span class="text-star-glow">+</span></div>
+            <div class="font-serif text-2xl md:text-3xl font-bold text-white"><span v-count-up="posts.length">{{ posts.length }}</span><span class="text-star-glow">+</span></div>
             <div class="text-[11px] tracking-wider text-star-dim mt-1.5">篇文章</div>
           </div>
           <div class="stat-card hover-lift">
-            <div class="font-serif text-2xl md:text-3xl font-bold text-white">{{ categories.length }}</div>
+            <div class="font-serif text-2xl md:text-3xl font-bold text-white"><span v-count-up="categories.length">{{ categories.length }}</span></div>
             <div class="text-[11px] tracking-wider text-star-dim mt-1.5">个分类</div>
           </div>
-          <div class="stat-card hover-lift">
-            <div class="font-serif text-2xl md:text-3xl font-bold text-white">{{ links.length }}</div>
+          <div v-if="linksEnabled" class="stat-card hover-lift">
+            <div class="font-serif text-2xl md:text-3xl font-bold text-white"><span v-count-up="links.length">{{ links.length }}</span></div>
             <div class="text-[11px] tracking-wider text-star-dim mt-1.5">位友邻</div>
           </div>
         </div>
@@ -120,7 +124,7 @@ function formatDate(dateStr) {
 
     <!-- ============ 关于 ============ -->
     <section v-if="aboutPage" class="relative max-w-6xl mx-auto px-5 -mt-6">
-      <div class="glass-medium p-8 md:p-10 flex items-start gap-6 hover-lift">
+      <div class="glass-medium p-8 md:p-10 flex items-start gap-6 hover-lift star-glow-card">
         <!-- 博主头像（后台个人资料维护），未设置时回落到占位图标 -->
         <div class="hidden sm:flex w-12 h-12 rounded-2xl bg-gradient-to-br from-star-violet/25 to-star-cyan/15 border border-white/[0.08] items-center justify-center flex-shrink-0 overflow-hidden">
           <img
@@ -170,16 +174,16 @@ function formatDate(dateStr) {
 
       <LoadingSpinner v-if="loading" text="正在汇聚星光…" />
 
-      <div v-else-if="latestPosts.length" class="grid md:grid-cols-2 gap-5">
+      <div v-else-if="latestPosts.length" v-stagger class="grid md:grid-cols-2 gap-5">
         <router-link
           v-for="(post, i) in latestPosts"
           :key="post.id"
-          :to="post.slug ? { name: 'post-detail-slug', params: { slug: post.slug } } : { name: 'post-detail', params: { id: post.id } }"
+          :to="postLocation(post)"
           class="block group"
           :class="i === 0 ? 'md:col-span-2' : ''"
         >
           <div
-            class="h-full hover-lift"
+            class="h-full hover-lift star-glow-card"
             :class="i === 0 ? 'glass-strong p-8 md:p-10' : 'glass p-6'"
           >
             <div class="flex items-center gap-2.5 mb-4">
@@ -222,11 +226,11 @@ function formatDate(dateStr) {
     </section>
 
     <!-- ============ 友邻 ============ -->
-    <section v-if="links.length" class="relative max-w-6xl mx-auto px-5 mt-20">
+    <section v-if="linksEnabled && links.length" class="relative max-w-6xl mx-auto px-5 mt-20">
       <div class="text-[11px] tracking-[0.3em] text-star-dim mb-2">FRIENDS</div>
       <h2 class="font-serif text-2xl md:text-3xl font-bold text-slate-100 mb-8">友情链接</h2>
 
-      <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+      <div v-stagger class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
         <a
           v-for="link in links"
           :key="link.id"
@@ -251,7 +255,7 @@ function formatDate(dateStr) {
       <div class="text-[11px] tracking-[0.3em] text-star-dim mb-2">SITES</div>
       <h2 class="font-serif text-2xl md:text-3xl font-bold text-slate-100 mb-8">其他站点</h2>
 
-      <div class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
+      <div v-stagger class="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
         <a
           v-for="navSite in navLinks"
           :key="navSite.url"

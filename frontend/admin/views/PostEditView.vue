@@ -57,7 +57,7 @@ function toggleTag(tagId) {
 async function loadPost() {
   loading.value = true
   try {
-    const data = await postApi.detail(route.params.id)
+    const data = await postApi.detail(route.params.id, { preview: 1 })
     form.value = {
       title: data.title || '',
       slug: data.slug || '',
